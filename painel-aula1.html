@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel da Loja</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <h1>Painel Loja</h1>
+
+    <nav>
+        <button onclick="mostrarTela('login')">Login</button>
+        <button onclick="mostrarTela('produtos')">Produtos</button>
+        <button onclick="mostrarTela('admin')">Admin</button>
+        <button onclick="mostrarTela('perfil')">Perfil</button>
+    </nav>
+
+    <section id="tela-login">
+        <h2>Tela de Login</h2>
+        <form id="form-login">
+            <input type="email" id="email" placeholder="E-mail:">
+            <input type="password" id="senha" placeholder="Senha:">
+            <button type="submit">Enviar</button>
+        </form>
+        <p id="mensagem-login"></p>
+    </section>
+
+    <section id="tela-produtos" style="display: none;">
+        <h2>Tela de Produtos</h2>
+    </section>
+
+    <section id="tela-admin" style="display: none;">
+        <h2>Área Admin</h2>
+        <form id="form-produto">
+            <input type="text" id="nome-produto" placeholder="Nome do produto">
+            <input type="number" id="preco-produto" placeholder="Preço" step="0.01">
+            <button type="submit">Cadastrar</button>
+        </form>
+        <p id="mensagem-produto"></p>
+    </section>
+
+    <section id="tela-perfil" style="display: none;">
+        <h2>Perfil</h2>
+        <p>Só eu posso acessar meu perfil.</p>
+    </section>
+
+    <script>
+        const API = 'http://localhost:3000'
+
+        function mostrarTela(nome) {
+            document.querySelectorAll('section').forEach(tela => {
+                tela.style.display = 'none'
+            })
+            document.getElementById('tela-' + nome).style.display = 'block'
+        }
+
+        // Evita que um nome de produto vire HTML/JS dentro da página (XSS)
+        function escapar(texto) {
+            const div = document.createElement('div')
+            div.textContent = texto
+            return div.innerHTML.replace(/"/g, '&quot;')
+        }
+
+        // ---------- Login ----------
+        document.getElementById('form-login').addEventListener('submit', function (evento) {
+            evento.preventDefault()
+
+            const email = document.getElementById('email').value
+            const senha = document.getElementById('senha').value
+            const mensagem = document.getElementById('mensagem-login')
+
+            fetch(API + '/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, senha })
+            })
+                .then(resposta => resposta.json())
+                .then(dados => {
+                    if (dados.token) {
+                        localStorage.setItem('token', dados.token)
+                        mensagem.textContent = 'Login feito com sucesso!'
+                    } else {
+                        mensagem.textContent = 'E-mail ou senha inválidos.'
+                    }
+                })
+                .catch(erro => {
+                    console.error('Erro ao fazer login:', erro)
+                    mensagem.textContent = 'Não foi possível conectar ao servidor.'
+                })
+        })
+
+        // ---------- Cadastro de produto ----------
+        document.getElementById('form-produto').addEventListener('submit', function (evento) {
+            evento.preventDefault()
+
+            const nome = document.getElementById('nome-produto').value.trim()
+            const preco = document.getElementById('preco-produto').value
+            const mensagem = document.getElementById('mensagem-produto')
+
+            if (nome === '' || preco === '') {
+                mensagem.textContent = 'Preencha nome e preço'
+                return
+            }
+            if (Number(preco) <= 0) {
+                mensagem.textContent = 'O preço precisa ser maior que zero'
+                return
+            }
+
+            fetch(API + '/produtos', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + localStorage.getItem('token')
+                },
+                body: JSON.stringify({ nome, preco: Number(preco) })
+            })
+                .then(resposta => resposta.json())
+                .then(dados => {
+                    if (dados.erro) {
+                        mensagem.textContent = dados.erro
+                    } else {
+                        mensagem.textContent = 'Produto cadastrado!'
+                        buscarProdutos()
+                    }
+                })
+                .catch(() => {
+                    mensagem.textContent = 'Não foi possível conectar ao servidor.'
+                })
+        })
+
+        // ---------- Lista de produtos ----------
+        let produtos = []
+
+        function buscarProdutos() {
+            fetch(API + '/produtos')
+                .then(resposta => resposta.json())
+                .then(dados => {
+                    produtos = dados
+                    renderProdutos()
+                })
+                .catch(erro => console.error('Erro ao buscar produtos:', erro))
+        }
+
+        function cardProdutos(produto) {
+            const nome = escapar(produto.nome)
+            return `
+    <div class="card-produto" data-nome="${nome}">
+        <h3>${nome}</h3>
+        <p>R$ ${produto.preco.toFixed(2)}</p>
+        <button class="btn-excluir" data-nome="${nome}">Excluir</button>
+    </div>
+    `
+        }
+
+        function renderProdutos() {
+            const cards = produtos.map(cardProdutos).join('')
+            document.getElementById('tela-produtos').innerHTML = '<h2>Tela de Produtos</h2>' + cards
+        }
+
+        document.getElementById('tela-produtos').addEventListener('click', function (evento) {
+            const botaoExcluir = evento.target.closest('.btn-excluir')
+
+            if (botaoExcluir) {
+                const nome = botaoExcluir.dataset.nome
+
+                fetch(API + '/produtos/' + encodeURIComponent(nome), {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': 'Bearer ' + localStorage.getItem('token')
+                    }
+                })
+                    .then(resposta => resposta.json())
+                    .then(dados => {
+                        if (dados.erro) {
+                            alert(dados.erro)
+                        }
+                        buscarProdutos()
+                    })
+                    .catch(() => alert('Não foi possível conectar ao servidor.'))
+                return
+            }
+
+            const card = evento.target.closest('.card-produto')
+            if (!card) return
+
+            document.querySelectorAll('.card-produto').forEach(c => c.classList.remove('selecionado'))
+            card.classList.add('selecionado')
+        })
+
+        buscarProdutos()
+    </script>
+
+</body>
+
+</html>
